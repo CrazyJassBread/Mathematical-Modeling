@@ -5,27 +5,37 @@ from torchvision import datasets, transforms
 import matplotlib.pyplot as plt
 import torch.nn.functional as F
 import torchvision
+import numpy as np
+
+class Encoder(nn.Module):
+    def __init__(self, original_dim, intermediate_dim, latent_dim):
+        super(Encoder, self).__init__()
+        self.fc1 = nn.Linear(original_dim, intermediate_dim)
+        self.fc_mu = nn.Linear(intermediate_dim, latent_dim)
+        self.fc_logvar = nn.Linear(intermediate_dim, latent_dim)
+
+    def forward(self, x):
+        h = F.relu(self.fc1(x))
+        mu = self.fc_mu(h)
+        logvar = self.fc_logvar(h)
+        return mu, logvar
+
+class Decoder(nn.Module):
+    def __init__(self, latent_dim, intermediate_dim, original_dim):
+        super(Decoder, self).__init__()
+        self.fc1 = nn.Linear(latent_dim, intermediate_dim)
+        self.fc2 = nn.Linear(intermediate_dim, original_dim)
+
+    def forward(self, z):
+        h = F.relu(self.fc1(z))
+        recon_x = torch.sigmoid(self.fc2(h))
+        return recon_x
 
 class VAE(nn.Module):
     def __init__(self, original_dim, intermediate_dim, latent_dim):
         super(VAE, self).__init__()
-        self.encoder_fc1 = nn.Linear(784, 256)
-        self.fc_mu = nn.Linear(256, 2)
-        self.fc_logvar = nn.Linear(256, 2)
-
-        self.decoder_fc1 = nn.Linear(2, 256)
-        self.decoder_fc2 = nn.Linear(256, 784)
-
-    def encoder(self, x):
-        h1 = F.relu(self.encoder_fc1(x))
-        mu = self.fc_mu(h1)
-        logvar = self.fc_logvar(h1)
-        return mu, logvar
-
-    def decoder(self, z):
-        h3 = F.relu(self.decoder_fc1(z))
-        recon_x = torch.sigmoid(self.decoder_fc2(h3))
-        return recon_x
+        self.encoder = Encoder(original_dim, intermediate_dim, latent_dim)
+        self.decoder = Decoder(latent_dim, intermediate_dim, original_dim)
 
     def reparameterize(self, mu, logvar):
         std = torch.exp(0.5 * logvar)
@@ -33,27 +43,28 @@ class VAE(nn.Module):
         return mu + eps * std
 
     def forward(self, x):
-        mu, logvar = self.encoder(x.view(-1, 784))
+        mu, logvar = self.encoder.forward(x.view(-1, 784))
         z = self.reparameterize(mu, logvar)
-        return self.decoder(z), mu, logvar
+        return self.decoder.forward(z), mu, logvar
 
     def loss_function(self, recon_x, x, mu, logvar):
         x = x.view(-1, 28*28)
-        BCE = F.binary_cross_entropy(recon_x, x, reduction='sum') /x.size(0)
-        KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp()) /x.size(0)
+        BCE = F.binary_cross_entropy(recon_x, x, reduction='sum') /x.size(0) # 衡量重构误差
+        KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp()) /x.size(0) # 衡量潜在分布与标准正态分布的差异
         loss = BCE + KLD
         return {'loss': loss, 'BCE': BCE, 'KLD': KLD}
     
+    def generate(self, z):
+        return self.decoder.forward(z)
+    
 def main():
-    # 超参数
     original_dim = 28 * 28        # MNIST 28x28
     intermediate_dim = 256
     latent_dim = 2                # 2 维便于可视化
     batch_size = 1000             # MNIST 60000 可以被 1000 整除
     num_epochs = 50
-    learning_rate = 1e-3
-    weight_decay = 0.0
-
+    learning_rate = 0.01
+    weight_decay = 1e-4
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # 数据集：MNIST
@@ -79,7 +90,7 @@ def main():
         epoch_loss = 0.0
         num_samples = 0
 
-        for imgs, labels in train_loader:
+        for imgs, _ in train_loader:
             imgs = imgs.to(device)
 
             optimizer.zero_grad()
@@ -95,21 +106,33 @@ def main():
         print(f"Epoch [{epoch}/{num_epochs}], Loss: {avg_epoch_loss:.4f}")
     
     model.eval()
+
     with torch.no_grad():
-        n = 21
-        xs = torch.linspace(-3, 3, n)
-        ys = torch.linspace(-3, 3, n)
-        grid_z = torch.stack(torch.meshgrid(xs, ys, indexing='ij'), dim=-1).view(-1, 2).to(device)  # [441,2]
-        sample = model.decoder(grid_z).cpu().view(n * n, 1, 28, 28)
+        n = 11
+        grid_x = torch.linspace(-3, 3, n)
+        grid_y = torch.linspace(-3, 3, n)
 
-        grid_img = torchvision.utils.make_grid(sample, nrow=n, padding=0)  # 21×21 拼图
-        plt.figure(figsize=(10, 10))
-        plt.imshow(grid_img.permute(1, 2, 0).squeeze(), cmap='gray')
-        plt.axis('off')
+        figure = np.zeros((28 * n, 28 * n), dtype=np.float32)
+        for i, yi in enumerate(grid_y):
+            for j, xi in enumerate(grid_x):
+                z = torch.tensor([[xi.item(), yi.item()]], dtype=torch.float32, device=device)
+                x_decoded = model.generate(z)
+                digit = x_decoded[0].cpu().numpy().reshape(28, 28)
+                digit = np.clip(digit, 0.0, 1.0)
+
+                row_start = i * 28
+                row_end = row_start + 28
+                col_start = j * 28
+                col_end = col_start + 28
+                figure[row_start:row_end, col_start:col_end] = digit
+
+        plt.figure(figsize=(8, 8))
+        plt.imshow(figure, cmap="gray")
+        plt.axis("off")
         plt.tight_layout()
-        plt.savefig("vae_mnist_grid_21x21.png", dpi=200)
+        plt.savefig("BCE_KLD_result.png", dpi=200)
         plt.show()
-
+        
     
 if __name__ == "__main__":
     main()
