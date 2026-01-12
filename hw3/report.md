@@ -1,7 +1,7 @@
 # VAE手写数据集生成
 > 独宇涵 231880151
 ## VAE
-![alt text](/img/image.png)
+![alt text](./img/image.png)
 变分自编码器（VAE）主要由两部构成，一个Encoder，负责将输入X映射到一个概率分布函数，一个Decoder，负责将采样得到的隐藏变量映射回原始空间。VAE与自编码器的核心区别在于，传统的自编码器只是将输入图像映射到中间的编码层，这种映射理论上可以压缩到单个一维向量上，但是这种方式存在严重的过拟合问题，在隐藏层中间进行差值计算新的生成图像并没有什么意义（对应在VAE的损失函数中只保留重构损失的结果）
 
 为了解决过拟合问题，VAE不是简单预测一个中间向量而是输入向量符合的概率分布，并使用中间变量概率分布和标准正太分布的KL散度作为损失函数进行约束
@@ -14,7 +14,7 @@ $$\begin{align}
 $$
 
 ## 实验结果
-![alt text](img/BCE_KLD_result.png)
+![alt text](./BCE_KLD_result.png)
 
 ## 代码
 ```python
@@ -83,16 +83,16 @@ class VAE(nn.Module):
         return self.decoder.forward(z)
         
 def main():
-    original_dim = 28 * 28        # MNIST 28x28
+    original_dim = 28 * 28       
     intermediate_dim = 256
-    latent_dim = 2                # 2 维便于可视化
-    batch_size = 1000             # MNIST 60000 可以被 1000 整除
+    latent_dim = 2 
+    batch_size = 1000
     num_epochs = 50
     learning_rate = 0.01
     weight_decay = 1e-4
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    # 数据集：MNIST
-    transform = transforms.ToTensor()  # 输出 [0,1]
+
+    transform = transforms.ToTensor()
     train_dataset = datasets.MNIST(root="./data",
                                    train=True,
                                    transform=transform,
@@ -132,7 +132,7 @@ def main():
     model.eval()
 
     with torch.no_grad():
-        n = 11
+        n = 21
         grid_x = torch.linspace(-3, 3, n)
         grid_y = torch.linspace(-3, 3, n)
 
@@ -161,3 +161,9 @@ def main():
 if __name__ == "__main__":
     main()
 ```
+
+## 结果分析
+这里我们采用只保留 BCE 作为损失函数训练的 VAE 模型进行对比实验，结果如下所示：
+![alt text](./onlyBCE_result.png)
+
+从图片中可以看出，单独使用重构误差作为损失函数时，生成的图像质量较差，且图像之间的过渡不够平滑，说明模型在潜在空间的学习上存在问题。而结合 KL 散度后，生成的图像质量明显提升，且图像之间的过渡更加自然和平滑。这表明 KL 散度在引导模型学习更合理的潜在空间分布方面起到了重要作用，有助于生成更高质量的图像。

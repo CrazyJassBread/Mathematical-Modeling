@@ -95,7 +95,7 @@ def main():
 
             optimizer.zero_grad()
             recon_batch, mu, logvar = model(imgs)
-            loss = model.loss_function(recon_batch, imgs, mu, logvar)['loss']
+            loss = model.loss_function(recon_batch, imgs, mu, logvar)['BCE']
             loss.backward()
             optimizer.step()
 
@@ -108,7 +108,7 @@ def main():
     model.eval()
 
     with torch.no_grad():
-        n = 11
+        n = 21
         grid_x = torch.linspace(-3, 3, n)
         grid_y = torch.linspace(-3, 3, n)
 
@@ -130,7 +130,7 @@ def main():
         plt.imshow(figure, cmap="gray")
         plt.axis("off")
         plt.tight_layout()
-        plt.savefig("BCE_KLD_result.png", dpi=200)
+        plt.savefig("onlyBCE_result.png", dpi=200)
         plt.show()
         
     
